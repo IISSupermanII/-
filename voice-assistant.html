@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Голосовой ассистент: прототип</title>
+<meta name="claude:search" content="Прототип голосового ассистента в браузере. Нажмите на круг, скажите своё слово активации, затем команду: открыть приложение, написать в Телеграм, найти в интернете. Тёмный минималистичный вид с пульсирующим кругом, похоже на Siri или Jarvis.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f5f2;--fg:#1c1b1a;--mut:#6b6964;--card:#fff;--line:#dcdad4;--acc:#3b6df0;--ok:#1f9d6b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111214;--fg:#eceae6;--mut:#8f8d88;--card:#1b1c1f;--line:#2c2d31;--acc:#6f95ff;--ok:#3dd09a}}
+:root[data-theme="dark"]{--bg:#111214;--fg:#eceae6;--mut:#8f8d88;--card:#1b1c1f;--line:#2c2d31;--acc:#6f95ff;--ok:#3dd09a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:20px 16px 32px}
+h1{font-size:18px;font-weight:600;margin:4px 0 2px}
+.sub{color:var(--mut);font-size:14px;margin:0 0 18px;text-align:center}
+.stage{position:relative;width:220px;height:220px;margin:14px 0 8px;display:grid;place-items:center}
+.orb{width:150px;height:150px;border-radius:50%;border:0;cursor:pointer;background:var(--acc);opacity:.55;transition:transform .3s,opacity .3s,background .3s;position:relative;z-index:2}
+.ring{position:absolute;inset:20px;border-radius:50%;border:2px solid var(--acc);opacity:0}
+.s-idle .orb{opacity:.9;animation:breathe 3s ease-in-out infinite}
+.s-listen .orb{opacity:1;transform:scale(1.08);background:var(--ok)}
+.s-listen .ring{border-color:var(--ok);animation:pulse 1.4s ease-out infinite}
+.s-listen .r2{animation-delay:.7s}
+.s-busy .orb{animation:breathe .8s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.05)}}
+@keyframes pulse{0%{transform:scale(.8);opacity:.7}100%{transform:scale(1.35);opacity:0}}
+@media (prefers-reduced-motion:reduce){.orb,.ring{animation:none!important}}
+#status{font-size:15px;min-height:24px;text-align:center}
+#heard{color:var(--mut);font-size:14px;min-height:20px;text-align:center;margin:2px 0 14px}
+.card{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:13px;color:var(--mut);font-weight:600;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
+label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
+input,select{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+.row{display:flex;gap:8px}
+.btn{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--acc);color:#fff;cursor:pointer;white-space:nowrap}
+.act{border-left:3px solid var(--ok);padding:6px 10px;margin:8px 0}
+.act b{display:block}
+.act a{color:var(--acc);word-break:break-all}
+.hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+</style>
+</head>
+<body>
+<h1>Голосовой ассистент</h1>
+<p class="sub">Прототип в браузере. Нажмите на круг, чтобы включить прослушивание.</p>
+
+<div class="stage s-off" id="stage">
+  <div class="ring"></div><div class="ring r2"></div>
+  <button class="orb" id="orb" aria-label="Включить или выключить прослушивание"></button>
+</div>
+<div id="status">Выключено</div>
+<div id="heard"></div>
+
+<div class="card">
+  <h2>Настройки</h2>
+  <label for="wake">Слово активации (любое)</label>
+  <input id="wake" value="джарвис" autocomplete="off">
+  <label for="lang">Язык речи</label>
+  <select id="lang"><option value="ru-RU">Русский</option><option value="en-US">English</option></select>
+</div>
+
+<div class="card">
+  <h2>Проверка без микрофона</h2>
+  <div class="row"><input id="txt" placeholder="напиши Ане в телеграм я опоздаю"><button class="btn" id="go">Выполнить</button></div>
+  <p class="hint">Примеры: «открой тикток», «напиши Ане в телеграм я опоздаю», «найди погода в Ереване».</p>
+</div>
+
+<div class="card">
+  <h2>Что понял ассистент</h2>
+  <div id="log"><span class="hint">Пока пусто.</span></div>
+</div>
+
+<script>
+var $=function(i){return document.getElementById(i)};
+function load(k,d){try{return localStorage.getItem(k)||d}catch(e){return d}}
+function save(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+$('wake').value=load('wake','джарвис');$('lang').value=load('lang','ru-RU');
+$('wake').onchange=function(){save('wake',$('wake').value.trim())};
+$('lang').onchange=function(){save('lang',$('lang').value);if(on){stop();start()}};
+
+var APPS={'тикток':'https://www.tiktok.com','tiktok':'https://www.tiktok.com','ютуб':'https://www.youtube.com','youtube':'https://www.youtube.com','телеграм':'https://t.me','telegram':'https://t.me','инстаграм':'https://www.instagram.com','instagram':'https://www.instagram.com','гугл':'https://www.google.com','google':'https://www.google.com','карты':'https://maps.google.com','maps':'https://maps.google.com'};
+
+function parse(raw){
+  var t=raw.toLowerCase().replace(/[.,!?]/g,'').replace(/\s+/g,' ').trim(),m;
+  if(m=t.match(/^(?:напиши|отправь|write|send)\s+(.+?)\s+(?:в телеграм|в тг|в telegram|in telegram|on telegram)\s+(.+)$/)){
+    return {title:'Сообщение в Telegram',detail:'Кому: '+m[1]+'. Текст: «'+m[2]+'»',url:'https://t.me/share/url?url=%20&text='+encodeURIComponent(m[2])};
+  }
+  if(m=t.match(/^(?:открой|запусти|open|launch)\s+(.+)$/)){
+    var k=Object.keys(APPS).filter(function(a){return m[1].indexOf(a)>-1})[0];
+    if(k)return {title:'Открыть '+k,detail:'Запуск приложения',url:APPS[k]};
+    return {title:'Не знаю такое приложение',detail:'«'+m[1]+'»',url:null};
+  }
+  if(m=t.match(/^(?:найди|поищи|search|find)\s+(.+)$/)){
+    return {title:'Поиск',detail:m[1],url:'https://www.google.com/search?q='+encodeURIComponent(m[1])};
+  }
+  return {title:'Команда не распознана',detail:'«'+t+'»',url:null};
+}
+
+function show(raw){
+  var r=parse(raw),log=$('log');
+  if(log.querySelector('.hint'))log.innerHTML='';
+  var d=document.createElement('div');d.className='act';
+  var b=document.createElement('b');b.textContent=r.title;d.appendChild(b);
+  var p=document.createElement('div');p.textContent=r.detail;d.appendChild(p);
+  if(r.url){var a=document.createElement('a');a.href=r.url;a.target='_blank';a.rel='noopener';a.textContent='Выполнить: '+r.url;d.appendChild(a)}
+  log.insertBefore(d,log.firstChild);
+  while(log.children.length>5)log.removeChild(log.lastChild);
+}
+$('go').onclick=function(){var v=$('txt').value.trim();if(v){show(v);$('txt').value=''}};
+
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,on=false,mode='idle',timer=null;
+function setState(s,msg){
+  $('stage').className='stage s-'+s;$('status').textContent=msg;
+}
+function toIdle(){mode='idle';setState('idle','Жду слово «'+$('wake').value.trim()+'»')}
+function handle(text){
+  $('heard').textContent='Услышал: '+text;
+  var w=$('wake').value.trim().toLowerCase(),t=text.toLowerCase().trim();
+  if(mode==='idle'){
+    var i=w?t.indexOf(w):-1;
+    if(i<0)return;
+    var rest=t.slice(i+w.length).trim();
+    if(rest){show(rest);toIdle()}
+    else{mode='cmd';setState('listen','Слушаю команду…');clearTimeout(timer);timer=setTimeout(toIdle,8000)}
+  }else{
+    clearTimeout(timer);show(t);toIdle();
+  }
+}
+function start(){
+  if(!SR){setState('off','Распознавание речи не поддерживается в этом браузере. Используйте поле проверки ниже.');return}
+  rec=new SR();rec.lang=$('lang').value;rec.continuous=true;rec.interimResults=false;
+  rec.onresult=function(e){for(var i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)handle(e.results[i][0].transcript)}};
+  rec.onend=function(){if(on){try{rec.start()}catch(e){}}};
+  rec.onerror=function(e){if(e.error==='not-allowed'||e.error==='service-not-allowed'){on=false;setState('off','Нет доступа к микрофону. Разрешите его в настройках браузера.')}};
+  on=true;try{rec.start();toIdle()}catch(e){}
+}
+function stop(){on=false;clearTimeout(timer);if(rec){try{rec.stop()}catch(e){}}setState('off','Выключено');$('heard').textContent=''}
+$('orb').onclick=function(){
+  if(!on){start();return}
+  if(mode==='idle'){mode='cmd';setState('listen','Слушаю команду…');clearTimeout(timer);timer=setTimeout(toIdle,8000)}
+  else stop();
+};
+</script>
+</body>
+</html>
